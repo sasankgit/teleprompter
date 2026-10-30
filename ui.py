@@ -27,6 +27,8 @@ GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
 WS_EX_LAYERED = 0x00080000
 CLICK_THROUGH_POLL_MS = 20
+WDA_EXCLUDEFROMCAPTURE = 0x00000011
+WDA_NONE = 0x00000000
 
 TOKEN_RE = re.compile(r"\S+\s*|\s+")
 
@@ -290,7 +292,34 @@ class SignboardUI:
         self.root.deiconify()
         self.root.lift()
         if os.name == "nt":
+            self.set_capture_exclusion()
             self.update_click_through()
+
+    def set_capture_exclusion(self, exclude=True):
+        """Exclude this window from screen recording/screenshots."""
+        if os.name != "nt":
+            return
+        try:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            get_ancestor = user32.GetAncestor
+            get_ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            get_ancestor.restype = wintypes.HWND
+            hwnd = get_ancestor(self.root.winfo_id(), 2)
+            if not hwnd:
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            affinity = WDA_EXCLUDEFROMCAPTURE if exclude else WDA_NONE
+            set_display_affinity = user32.SetWindowDisplayAffinity
+            set_display_affinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+            set_display_affinity.restype = wintypes.BOOL
+            if not set_display_affinity(hwnd, affinity):
+                error_code = ctypes.get_last_error()
+                print(
+                    "SetWindowDisplayAffinity failed, "
+                    f"error code: {error_code}"
+                )
+        except Exception as error:
+            print(f"Failed to set capture exclusion: {error}")
 
     @staticmethod
     def set_window_style(window, click_through):
